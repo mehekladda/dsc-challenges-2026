@@ -21,63 +21,75 @@ import numpy as np
 # ==============================================================================
 # RECRUIT IDENTIFIER
 # ==============================================================================
-STUDENT_USN = "01FEXXXXXXXX"  # e.g., "01FE25BCS122"
+STUDENT_USN = "01FE26BCS236"  # e.g., "01FE25BCS122"
 
 
 def optimize_memory(df: pd.DataFrame) -> Tuple[pd.DataFrame, float]:
-    """
-    Downcast numerical types and convert low-cardinality strings to 'category'
-    to achieve at least 40% memory reduction.
-    
-    Operations required:
-    - Downcast float64 columns ('temperature', 'voltage') to 'float32'
-    - Downcast int64 column ('error_code') to 'int16'
-    - Convert object string columns ('status', 'operating_mode') to 'category'
-    
-    Args:
-        df (pd.DataFrame): Raw unoptimized DataFrame
-        
-    Returns:
-        Tuple[pd.DataFrame, float]: (optimized_dataframe, percentage_memory_reduction)
-    """
-    # TODO: Calculate initial memory, apply astype downcasting, calculate reduction percentage
-    raise NotImplementedError("Task 1: Implement optimize_memory")
+   import pandas as pd
 
+
+def optimize_memory(df: pd.DataFrame):
+  before_bytes = df.memory_usage(deep=True).sum()
+  opt_df = df.copy()
+
+  for col in ["temperature", "voltage"]:
+    if col in opt_df.columns:
+      opt_df[col] = opt_df[col].astype("float32")
+
+  if "error_code" in opt_df.columns:
+    opt_df["error_code"] = opt_df["error_code"].astype("int16")
+
+  for col in ["status", "operating_mode"]:
+    if col in opt_df.columns:
+      opt_df[col] = opt_df[col].astype("category")
+
+  after_bytes = opt_df.memory_usage(deep=True).sum()
+  pct_reduction = ((before_bytes - after_bytes) / before_bytes) * 100
+
+  return opt_df, pct_reduction
 
 def clean_and_impute(df: pd.DataFrame) -> pd.DataFrame:
-    """
-    Clean and impute dirty telemetry records without data leakage:
-    1. Parse 'timestamp' into datetime64 objects using pd.to_datetime(..., format='mixed').
-    2. Normalize 'status' column to uppercase (e.g. 'online' -> 'ONLINE').
-    3. Drop exact duplicate records.
-    4. Impute missing 'temperature' by forward-filling (ffill) within each device_id group.
-       Any remaining leading NaNs should be filled with the overall temperature median.
-    5. Impute missing 'voltage' using the median voltage per device_id.
+  cleaned = df.copy()
+
+  if "timestamp" in cleaned.columns:
+    cleaned["timestamp"] = pd.to_datetime(
+        cleaned["timestamp"], format="mixed", errors="coerce"
+    )
+
+  if "status" in cleaned.columns:
+    cleaned["status"] = cleaned["status"].astype(str).str.strip().str.upper()
+
+  cleaned = cleaned.drop_duplicates()
+
+  if "temperature" in cleaned.columns:
+    if "device_id" in cleaned.columns:
+      cleaned["temperature"] = cleaned.groupby("device_id", observed=False)[
+          "temperature"
+      ].ffill()
+    cleaned["temperature"] = cleaned["temperature"].fillna(
+        cleaned["temperature"].median()
+    )
+
+  if "voltage" in cleaned.columns:
+    if "device_id" in cleaned.columns:
+      group_voltage_median = cleaned.groupby("device_id", observed=False)[
+          "voltage"
+      ].transform("median")
+      cleaned["voltage"] = cleaned["voltage"].fillna(group_voltage_median)
+    cleaned["voltage"] = cleaned["voltage"].fillna(cleaned["voltage"].median())
+
+  return cleaned
     
-    Args:
-        df (pd.DataFrame): Input DataFrame
-        
-    Returns:
-        pd.DataFrame: Cleaned DataFrame with 0 missing values and no duplicates.
-    """
-    # TODO: Implement cleaning and groupby imputation
-    raise NotImplementedError("Task 2: Implement clean_and_impute")
 
 
 def build_device_pivot(df: pd.DataFrame) -> pd.DataFrame:
-    """
-    Construct a summary pivot table:
-    - Index: 'operating_mode'
-    - Columns: 'status'
-    - Values: 'temperature'
-    - Aggregation function: 'mean' (rounded to 2 decimal places)
-    - Fill any missing combinations with 0.0
-    
-    Args:
-        df (pd.DataFrame): Cleaned telemetry DataFrame
-        
-    Returns:
-        pd.DataFrame: Pivot table DataFrame
-    """
-    # TODO: Implement pd.pivot_table with mean aggregation
-    raise NotImplementedError("Task 3: Implement build_device_pivot")
+    pivot = pd.pivot_table(
+        df,
+        index="operating_mode",
+        columns="status",
+        values="temperature",
+        aggfunc="mean",
+        fill_value=0.0,
+        observed=False,
+    )
+    return pivot.round(2)
